@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Blockchain Q&A — Single File Demo (2-page SPA)</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#7c3aed;--muted:#9aa4b2;--glass:rgba(255,255,255,0.03)}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#041028 0%,#071426 60%);color:#e6eef6;margin:0;min-height:100vh;padding:26px}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    nav a{color:inherit;text-decoration:none;margin-left:12px;padding:6px 10px;border-radius:8px}
+    nav a.active{background:rgba(255,255,255,0.03)}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+    .card{background:var(--card);padding:18px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+    input,textarea,select,button{font-size:14px}
+    input,textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit}
+    textarea{min-height:84px;resize:vertical}
+    button{background:var(--accent);border:none;color:white;padding:10px 12px;border-radius:8px;cursor:pointer}
+    .small{font-size:13px;color:var(--muted)}
+    .qa-list{display:flex;flex-direction:column;gap:10px}
+    .qa{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:12px;border-radius:10px}
+    .meta{display:flex;gap:10px;align-items:center}
+    .tag{background:rgba(255,255,255,0.03);padding:6px 8px;border-radius:999px;font-size:12px}
+    .actions{display:flex;gap:8px;margin-top:8px}
+    .secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .chain{max-height:420px;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+    .block{padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent)}
+    code{background:rgba(255,255,255,0.02);padding:6px;border-radius:6px;font-size:12px}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Blockchain Q&A — Demo</h1>
+        <div class="small">Single-file SPA: Home &nbsp;•&nbsp; Question page</div>
+      </div>
+      <nav>
+        <a href="#/" id="nav-home" class="active">Home</a>
+        <a href="#/chain" id="nav-chain">Chain Viewer</a>
+      </nav>
+    </header>
+
+    <div class="grid">
+      <!-- MAIN (left) -->
+      <main id="view-home" class="card">
+        <section>
+          <h2 style="margin-top:0">Ask a question</h2>
+          <form id="qForm">
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <input id="qTitle" placeholder="Short title / topic" required />
+              <select id="qCategory">
+                <option value="general">General</option>
+                <option value="web">Web</option>
+                <option value="blockchain">Blockchain</option>
+                <option value="js">JavaScript</option>
+              </select>
+            </div>
+            <textarea id="qBody" placeholder="Describe your question..." required></textarea>
+            <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+              <button type="submit">Post Question (create block)</button>
+              <button type="button" id="autoMineBtn" class="secondary">Auto-mine OFF</button>
+              <div class="small" style="margin-left:auto">Chain valid: <span id="chainStatus">—</span></div>
+            </div>
+          </form>
+        </section>
+
+        <section style="margin-top:18px">
+          <h3>Questions</h3>
+          <div id="qaList" class="qa-list small"></div>
+        </section>
+      </main>
+
+      <!-- RIGHT (shared) -->
+      <aside class="card">
+        <h3 style="margin-top:0">Blockchain — Chain viewer</h3>
+        <div class="small" style="margin-bottom:10px">Blocks contain transactions (questions/answers). This toy chain is stored in localStorage.</div>
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <button id="mineNext" class="secondary">Mine next block</button>
+          <button id="verify" class="secondary">Verify chain</button>
+          <button id="clearChain" class="secondary">Reset chain</button>
+        </div>
+        <div class="chain" id="chain"></div>
+      </aside>
+
+      <!-- SECOND PAGE: question detail (fills main column) -->
+      <main id="view-question" class="card hidden">
+        <button id="backBtn" class="secondary" style="margin-bottom:12px">← Back</button>
+        <div id="questionDetail"></div>
+        <div style="margin-top:12px">
+          <h4>Answer this question</h4>
+          <textarea id="answerText" placeholder="Write your answer..."></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button id="submitAnswer">Post Answer</button>
+            <div class="small" style="margin-left:auto">Pending answers queued until mined.</div>
+          </div>
+        </div>
+      </main>
+
+    </div>
+
+    <footer>
+      Tips: click a question title to open its detail page (second page). Use the chain controls on the right.
+    </footer>
+  </div>
+
+<script>
+// --- Same lightweight blockchain logic (kept compact) ---
+let DIFFICULTY = 2;
+let autoMine = false;
+const difficultyLabel = DIFFICULTY;
+
+async function sha256Hex(msg){
+  const enc = new TextEncoder();
+  const data = enc.encode(msg);
+  const h = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(h)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+function now(){ return new Date().toISOString(); }
+function saveChain(c){ localStorage.setItem('qa_chain_v1', JSON.stringify(c)); }
+function loadChain(){ try{ return JSON.parse(localStorage.getItem('qa_chain_v1')||'null'); }catch(e){return null} }
+async function createGenesis(){ const g={index:0,timestamp:now(),data:{type:'genesis'},nonce:0,previousHash:'0',hash:''}; g.hash = await sha256Hex(JSON.stringify(g.index)+g.timestamp+JSON.stringify(g.data)+g.nonce+g.previousHash); saveChain([g]); return [g]; }
+async function getChain(){ let c = loadChain(); if(!c) c = await createGenesis(); return c; }
+
+async function computeHashForBlock(b){ const raw = JSON.stringify(b.index)+b.timestamp+JSON.stringify(b.data)+b.nonce+b.previousHash; return await sha256Hex(raw); }
+
+async function mineBlock(data){ const chain = await getChain(); const prev = chain[chain.length-1]; const index = prev.index+1; const timestamp = now(); let nonce = 0; const prefix = '0'.repeat(DIFFICULTY);
+  while(true){ const cand = {index,timestamp,data,nonce,previousHash:prev.hash,hash:''}; cand.hash = await computeHashForBlock(cand); if(cand.hash.startsWith(prefix)){ chain.push(cand); saveChain(chain); return cand; } nonce++; if((nonce & 1023)===0) await new Promise(r=>setTimeout(r,0)); }
+}
+
+async function verifyChain(chain){ for(let i=1;i<chain.length;i++){ const curr = chain[i], prev = chain[i-1]; const recomputed = await computeHashForBlock({...curr,hash:''}); if(curr.previousHash!==prev.hash) return {ok:false,reason:Broken link at ${i}}; if(recomputed!==curr.hash) return {ok:false,reason:Hash mismatch ${i}}; if(!curr.hash.startsWith('0'.repeat(DIFFICULTY))) return {ok:false,reason:Difficulty not met ${i}}; } return {ok:true}; }
+
+// pending queue helpers
+function loadPending(){ try{return JSON.parse(localStorage.getItem('qa_pending_v1')||'[]'); }catch(e){return []} }
+function savePending(p){ localStorage.setItem('qa_pending_v1', JSON.stringify(p)); }
+
+// --- UI & routing ---
+const views = {home:document.getElementById('view-home'), question:document.getElementById('view-question')};
+const navHome = document.getElementById('nav-home'), navChain = document.getElementById('nav-chain');
+const qaListEl = document.getElementById('qaList'), chainEl = document.getElementById('chain');
+const chainStatusEl = document.getElementById('chainStatus');
+
+function showView(name){
+  // hide all main views
+  Object.values(views).forEach(v=>v.classList.add('hidden'));
+  if(name === 'home') views.home.classList.remove('hidden');
+  if(name === 'question') views.question.classList.remove('hidden');
+  // nav active
+  navHome.classList.toggle('active', name==='home');
+  navChain.classList.toggle('active', name!=='home');
+}
+
+function route(){
+  const hash = location.hash.replace(/^#/, '') || '/';
+  // expected: /  or /chain or /q/<id>
+  if(hash.startsWith('/q/')){
+    const id = hash.split('/q/')[1]; openQuestionPage(id); return;
+  }
+  if(hash === '/chain'){
+    // show home but ensure user can see chain side panel; activate nav
+    showView('home'); navChain.classList.add('active'); navHome.classList.remove('active'); return;
+  }
+  showView('home');
+}
+window.addEventListener('hashchange', route);
+
+// back button on question page
+document.getElementById('backBtn').addEventListener('click', ()=>{ location.hash = '#/'; });
+
+// render chain and QA list
+async function renderChain(chain){ chainEl.innerHTML=''; chain.slice().reverse().forEach(b=>{ const el=document.createElement('div'); el.className='block'; el.innerHTML=<div style="display:flex;justify-content:space-between"><strong>Block #${b.index}</strong><small class="small">${b.timestamp}</small></div><div style="margin-top:8px"><code>hash: ${b.hash.slice(0,64)}</code></div><div style="margin-top:6px" class="small">prev: ${b.previousHash.slice(0,12)}...</div><div style="margin-top:8px" class="small">${JSON.stringify(b.data)}</div>; chainEl.appendChild(el); }); }
+
+function escapeHtml(s){ return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+async function renderQAs(chain){ const qas=[]; for(const b of chain){ if(b.data && (b.data.type==='question' || b.data.type==='answer')) qas.push(b); }
+  const questions={}; for(const item of qas){ if(item.data.type==='question'){ questions[item.data.id] = {...item.data,_blockIndex:item.index}; questions[item.data.id].answers=[]; } }
+  for(const item of qas){ if(item.data.type==='answer'){ const qid=item.data.questionId; if(questions[qid]) questions[qid].answers.push({...item.data,_blockIndex:item.index}); } }
+  qaListEl.innerHTML=''; const arr=Object.values(questions).sort((a,b)=>b._blockIndex-a._blockIndex);
+  if(arr.length===0){ qaListEl.innerHTML='<div class="small">No questions yet.</div>'; return; }
+  for(const q of arr){ const el=document.createElement('div'); el.className='qa'; el.innerHTML = <div style="display:flex;justify-content:space-between;align-items:center"><div><a href="#/q/${q.id}" style="font-weight:600;color:inherit;text-decoration:none">${escapeHtml(q.title)}</a><div class="small">${escapeHtml(q.body)}</div><div class="meta" style="margin-top:6px"><span class="tag">${escapeHtml(q.category)}</span><span class="small">Posted in block ${q._blockIndex}</span></div></div><div style="text-align:right"><div class="small">${q.answers.length} answer(s)</div></div></div>;
+    // include short answer previews
+    if(q.answers.length>0){ const ansWrap=document.createElement('div'); ansWrap.style.marginTop='8px'; for(const a of q.answers.slice(0,3).sort((a,b)=>a._blockIndex-b._blockIndex)){ const ael=document.createElement('div'); ael.style.padding='8px'; ael.style.borderRadius='8px'; ael.style.background='rgba(255,255,255,0.02)'; ael.innerHTML = <div class="small">${escapeHtml(a.text)}</div><div class="small" style="margin-top:6px">Answered in block ${a._blockIndex}</div>; ansWrap.appendChild(ael); } el.appendChild(ansWrap); }
+    qaListEl.appendChild(el);
+  }
+}
+
+// open question page
+async function openQuestionPage(id){ const chain = await getChain(); const questionBlock = chain.find(b=>b.data && b.data.type==='question' && b.data.id===id); if(!questionBlock){ alert('Question not found'); location.hash = '#/'; return; }
+  // build detail
+  const detail = document.getElementById('questionDetail'); detail.innerHTML = <h2>${escapeHtml(questionBlock.data.title)}</h2><div class="small">${escapeHtml(questionBlock.data.body)}</div><div class="small" style="margin-top:8px">Category: <span class="tag">${escapeHtml(questionBlock.data.category)}</span> • Posted in block ${questionBlock.index}</div>;
+  // list answers
+  const answers = chain.filter(b=>b.data && b.data.type==='answer' && b.data.questionId===id).sort((a,b)=>a.index-b.index);
+  const ansWrap = document.createElement('div'); ansWrap.style.marginTop='12px'; ansWrap.innerHTML = '<h4>Answers</h4>';
+  if(answers.length===0) ansWrap.innerHTML += '<div class="small">No answers yet.</div>';
+  for(const a of answers){ const ael = document.createElement('div'); ael.style.padding='8px'; ael.style.borderRadius='8px'; ael.style.background='rgba(255,255,255,0.02)'; ael.style.marginTop='8px'; ael.innerHTML = <div class="small">${escapeHtml(a.data.text)}</div><div class="small" style="margin-top:6px">Answered in block ${a.index}</div>; ansWrap.appendChild(ael); }
+  detail.appendChild(ansWrap);
+  // store current question id for submit
+  detail.setAttribute('data-current-qid', id);
+  // show view
+  showView('question');
+  // clear answer textarea
+  document.getElementById('answerText').value = '';
+}
+
+// form handlers
+document.getElementById('qForm').addEventListener('submit', async (e)=>{ e.preventDefault(); const title=document.getElementById('qTitle').value.trim(); const body=document.getElementById('qBody').value.trim(); const category=document.getElementById('qCategory').value; if(!title||!body) return alert('Fill title and body'); const id='q_'+Math.random().toString(36).slice(2,9); const payload={type:'question',id,title,body,category,createdAt:now()}; if(autoMine){ await mineBlock(payload); await refreshUI(); } else { const pending = loadPending(); pending.push(payload); savePending(pending); alert('Question queued. Click "Mine next block" to include it.'); } e.target.reset(); });
+
+// submit answer from question page
+document.getElementById('submitAnswer').addEventListener('click', async ()=>{ const text = document.getElementById('answerText').value.trim(); if(!text) return alert('Write an answer'); const detail = document.getElementById('questionDetail'); const qid = detail.getAttribute('data-current-qid'); const payload = {type:'answer',questionId:qid,text,createdAt:now()}; if(autoMine){ await mineBlock(payload); await refreshUI(); location.hash = #/q/${qid}; } else { const pending = loadPending(); pending.push(payload); savePending(pending); alert('Answer queued. Click "Mine next block" to include it.'); document.getElementById('answerText').value=''; } });
+
+// mine next pending
+async function mineNextFromPending(){ const pending = loadPending(); if(pending.length===0){ alert('No pending transactions. You can still mine an empty info block.'); }
+  const item = pending.shift() || {type:'info',info:'empty block '+now()}; savePending(pending);
+  const btn = document.getElementById('mineNext'); btn.disabled=true; btn.innerText='Mining...'; try{ await mineBlock(item); }catch(e){ console.error(e); alert('Mining failed: '+e.message); } btn.disabled=false; btn.innerText='Mine next block'; await refreshUI(); }
+
+document.getElementById('mineNext').addEventListener('click', mineNextFromPending);
+document.getElementById('verify').addEventListener('click', async ()=>{ const chain = await getChain(); const v = await verifyChain(chain); alert(v.ok ? 'Chain is valid' : 'Chain invalid: '+v.reason); refreshUI(); });
+document.getElementById('clearChain').addEventListener('click', async ()=>{ if(!confirm('Reset chain and pending transactions?')) return; localStorage.removeItem('qa_chain_v1'); localStorage.removeItem('qa_pending_v1'); await getChain(); await refreshUI(); });
+
+document.getElementById('autoMineBtn').addEventListener('click', ()=>{ autoMine = !autoMine; document.getElementById('autoMineBtn').innerText = autoMine ? 'Auto-mine ON' : 'Auto-mine OFF'; });
+
+// refresh UI
+async function refreshUI(){ const chain = await getChain(); await renderChain(chain); await renderQAs(chain); const v = await verifyChain(chain); chainStatusEl.innerHTML = v.ok ? '<span style="color:#6ee7b7">VALID</span>' : '<span style="color:#fb7185">BROKEN</span>'; }
+
+// initial
+(async function(){ await getChain(); await refreshUI(); route(); })();
+</script>
+</body>
+</html>
